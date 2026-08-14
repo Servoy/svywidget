@@ -2,7 +2,7 @@
   class="grid-stack"
   [id]="servoyApi.getMarkupId()"
   [options]="gridOptions"
-  [ngClass]="styleClass"
+  [ngClass]="styleClass()"
   >
   @for (renderWidget of displayWidgets; track identify($index, renderWidget)) {
     <gridstack-item

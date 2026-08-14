@@ -31,8 +31,9 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
 	templateRef: TemplateRef<any>;
     
     private loadedWidgetsMap = new Map<string, Widget>();
-    private widgetBuilder = null;
-    private grid: GridStack;
+    private widgetBuilder: ReturnType<typeof setTimeout> | null = null;
+    private contentResizeObserver: ResizeObserver | null = null;
+    private contentResizeDebounce: ReturnType<typeof setTimeout> | null = null;
     public widgetItemClass = "";
     public gridOptions: GridStackOptions = {
         column: 12,
@@ -105,9 +106,13 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
         if(this.widgetBuilder) {
             clearTimeout(this.widgetBuilder);
         }
-        Array.from(this.loadedWidgetsMap.values()).map(widget => this.servoyApi.hideForm(widget.form, widget.relationName));
-        if(this.grid) {
-            this.grid.destroy();
+        this.disconnectContentResizeObserver();
+        this.removeOnChangeEvents();
+        Array.from(this.loadedWidgetsMap.values()).forEach(widget => 
+            this.servoyApi.hideForm(widget.form, widget.relationName));
+        // Cleanup GridStack instance
+        if(this.gridComp?.grid) {
+            this.gridComp.grid.destroy();
         }
     }
 
@@ -156,6 +161,15 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
             });
 
             Promise.all(promises).then(() => {
+                //This component is OnPush and loadedWidgetsMap was just mutated directly (not
+                //through an input), so Angular hasn't rendered the new <gridstack-item> DOM
+                //elements yet. Without this, gridComp.grid.getGridItems() below would return 0
+                //items and the "wait until content is ready" step would be a no-op, causing us
+                //to measure/fit against a grid that doesn't have the widgets' real (dynamic)
+                //content in the DOM yet - this was the root cause of widgets sometimes loading
+                //with the wrong height after a browser refresh.
+                this.cdRef.detectChanges();
+
                 this.registerOnChangeEvents();
                 
                 //Wait until all widget contents in Servoy are rendered (listForms / Aggrid)
@@ -169,6 +183,11 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
                     if(this.onLayoutChange()) {
                         this.onLayoutChange()(this.createJSEvent(), this.getCurrentLayout());
                     }
+
+                    //Keep observing content size (dynamic height forms like AGGrid/listforms can
+                    //still change height after the initial "stable" check above, e.g. on browser
+                    //refresh when the widget's height is not fixed but dynamic).
+                    this.observeContentSizeChanges();
                 });
             });
     }
@@ -183,19 +202,24 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
         //Workaround for issue where widgets with dynamic content (like listforms or aggrid) are not fully rendered, in that case gridstack measures wrong height
         return new Promise((resolve) => {
             let resizeTimeout: any;
+            let safetyTimeout: any;
             const items = this.gridComp.grid.getGridItems();
-                    
+
             if (items.length === 0) {
-                            resolve();
-                            return;
-                        }
-                    
+                resolve();
+                return;
+            }
+
+            const finish = () => {
+                clearTimeout(resizeTimeout);
+                clearTimeout(safetyTimeout);
+                resizeObserver.disconnect();
+                resolve();
+            };
+
             const resizeObserver = new ResizeObserver(() => {
                 clearTimeout(resizeTimeout);
-                resizeTimeout = setTimeout(() => {
-                    resizeObserver.disconnect();
-                    resolve();
-                }, 100); // Wait 100ms after last resize
+                resizeTimeout = setTimeout(finish, 100); // Wait 100ms after last resize
             });
             
             items.forEach(item => {
@@ -206,21 +230,64 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
             });
             
             // Safety timeout
-            setTimeout(() => {
-                resizeObserver.disconnect();
-                resolve();
-            }, 2000);
+            safetyTimeout = setTimeout(finish, 2000);
         });
+    }
+
+    private observeContentSizeChanges() {
+        this.disconnectContentResizeObserver();
+
+        const items = this.gridComp.grid.getGridItems();
+        if (items.length === 0) {
+            return;
+        }
+
+        //On a plain browser refresh, widgets with content that is sized dynamically by Servoy
+        //(no fixed height) can still resize after we already measured/settled the grid once.
+        //Keep watching the containers and re-fit the "sizeToContent" widgets whenever their
+        //content height changes, so the widget doesn't get stuck with the wrong height.
+        this.contentResizeObserver = new ResizeObserver(() => {
+            if (this.contentResizeDebounce) {
+                clearTimeout(this.contentResizeDebounce);
+            }
+            this.contentResizeDebounce = setTimeout(() => {
+                this.contentResizeDebounce = null;
+                this.resizeToContentWidgetsToFit();
+                window.dispatchEvent(new Event('resize'));
+            }, 100);
+        });
+
+        items.forEach(item => {
+            const loadedWidget = this.loadedWidgetsMap.get(item.id);
+            if (!loadedWidget?.sizeToContent) {
+                return;
+            }
+            const container = item.querySelector(`#${item.id}-container`);
+            if (container) {
+                this.contentResizeObserver.observe(container);
+            }
+        });
+    }
+
+    private disconnectContentResizeObserver() {
+        if (this.contentResizeDebounce) {
+            clearTimeout(this.contentResizeDebounce);
+            this.contentResizeDebounce = null;
+        }
+        if (this.contentResizeObserver) {
+            this.contentResizeObserver.disconnect();
+            this.contentResizeObserver = null;
+        }
     }
 
     private updateWidgetRefs(items: WidgetLayout[]) {
         items.forEach(item => {
             const matchingWidget = this.loadedWidgetsMap.get(item.id);
             if(matchingWidget) {
-                matchingWidget.posX = item.posX;
-                matchingWidget.posY = item.posY;
-                matchingWidget.width = item.width || item.minW;
-                matchingWidget.height = item.height || item.minH;
+                matchingWidget.posX = item.posX ?? 0;
+                matchingWidget.posY = item.posY ?? 0;
+                matchingWidget.width = item.width || item.minW || 1;
+                matchingWidget.height = item.height || item.minH || 1;
             }
         });
 
@@ -228,8 +295,9 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
     }
 
     public onWidgetClickHandler(e: Event, widgetId: string) {
-        if(this.onWidgetClick()) {
-            this.onWidgetClick()(e, widgetId);
+        const handler = this.onWidgetClick();
+        if(handler) {
+            handler(e, widgetId);
         }
     }
 
@@ -252,6 +320,7 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
     }
 
     public removeAllWidgets() {
+        this.disconnectContentResizeObserver();
         this.removeOnChangeEvents();
         this.gridComp.grid.removeAll(true, false);
         this.cdRef.detectChanges();
@@ -293,14 +362,17 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
     private registerOnChangeEvents() {
         this.gridComp.grid.on('change', (e, nodes) => {
             this.updateWidgetRefs(this.getCurrentLayout());
-            if(this.onLayoutChange()) {
-                this.onLayoutChange()(e, this.getCurrentLayout());
+            const handler = this.onLayoutChange();
+            if(handler) {
+                handler(e, this.getCurrentLayout());
             }
         });
     }
 
     private removeOnChangeEvents() {
-        this.gridComp.grid.off('change');
+        if(this.gridComp?.grid) {
+            this.gridComp.grid.off('change');
+        }
     }
     
     private hasChangesForRerender(objA: WidgetLayout[], objB: WidgetLayout[]): boolean {
