@@ -1,7 +1,7 @@
 
 import { Component, SimpleChanges, Renderer2, ChangeDetectorRef, ChangeDetectionStrategy, Inject, ContentChild, TemplateRef, ViewChild, ElementRef, CSP_NONCE, DOCUMENT, input, output } from '@angular/core';
 import { ICustomObjectValue, ServoyBaseComponent, ServoyPublicService } from '@servoy/public';
-import { GridStack, GridStackOptions, GridStackWidget } from 'gridstack';
+import { GridItemHTMLElement, GridStack, GridStackOptions, GridStackWidget } from 'gridstack';
 import { GridstackComponent } from 'gridstack/dist/angular';
 
 @Component({
@@ -242,17 +242,28 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
             return;
         }
 
-        //On a plain browser refresh, widgets with content that is sized dynamically by Servoy
-        //(no fixed height) can still resize after we already measured/settled the grid once.
-        //Keep watching the containers and re-fit the "sizeToContent" widgets whenever their
-        //content height changes, so the widget doesn't get stuck with the wrong height.
-        this.contentResizeObserver = new ResizeObserver(() => {
+        const pendingResizeTargets = new Set<GridItemHTMLElement>();
+        this.contentResizeObserver = new ResizeObserver((entries) => {
+            entries.forEach(entry => {
+                const gridItemEl = entry.target.closest<GridItemHTMLElement>('.grid-stack-item');
+                if (gridItemEl) {
+                    pendingResizeTargets.add(gridItemEl);
+                }
+            });
             if (this.contentResizeDebounce) {
                 clearTimeout(this.contentResizeDebounce);
             }
             this.contentResizeDebounce = setTimeout(() => {
                 this.contentResizeDebounce = null;
-                this.resizeToContentWidgetsToFit();
+                const targets = pendingResizeTargets;
+                pendingResizeTargets.clear();
+                targets.forEach(gridItemEl => {
+                    const loadedWidget = this.loadedWidgetsMap.get(gridItemEl.id);
+                    if(loadedWidget?.sizeToContent) {
+                        this.gridComp.grid.resizeToContent(gridItemEl);
+                    }
+                });
+                this.updateWidgetRefs(this.getCurrentLayout());
                 window.dispatchEvent(new Event('resize'));
             }, 100);
         });
