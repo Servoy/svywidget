@@ -1,12 +1,6 @@
 {
   "name": "svywidget",
   "version": "2026.3.0",
-  "peerDependencies": {
-    "@angular/animations": "^21",
-    "@angular/common": "^21",
-    "@angular/core": "^21",
-    "@angular/forms": "^21"
-  },
   "dependencies": {
     "tslib": "*",
     "gridstack": "^12.6.0"
