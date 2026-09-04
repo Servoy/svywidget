@@ -28,7 +28,7 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
     @ViewChild('element') gridElement?: ElementRef;
 
     @ContentChild(TemplateRef, { static: true })
-	templateRef: TemplateRef<any>;
+	templateRef!: TemplateRef<any>;
     
     private loadedWidgetsMap = new Map<string, Widget>();
     private widgetBuilder: ReturnType<typeof setTimeout> | null = null;
@@ -75,24 +75,24 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
                         break;
                     case 'editable':
                         if(!this.editable()) {
-                            this.gridComp.grid.disable();
+                            this.gridComp!.grid!.disable();
                             this.widgetItemClass = this.styleClassWidget()||"";
                         } else {
-                            this.gridComp.grid.enable();
+                            this.gridComp!.grid!.enable();
                             this.widgetItemClass = `${this.styleClassWidget()||""} ${this.styleClassWidgetEdit()||""}`;
                         }
                     break;
                     case 'rowSettings':
                         if(this.rowSettings()?.rowHeight == -1) {
-                            this.gridComp.grid.cellHeight('auto');
+                            this.gridComp!.grid!.cellHeight('auto');
                         } else {
-                            this.gridComp.grid.cellHeight(this.rowSettings()?.rowHeight);
+                            this.gridComp!.grid!.cellHeight(this.rowSettings()?.rowHeight);
                         }
                     break;
                     case 'widgetMargin':
                         const margin = this.widgetMargin();
                         if(margin) {
-                            this.gridComp.grid.margin(`${margin.top}px ${margin.right}px ${margin.bottom}px ${margin.left}px`);
+                            this.gridComp!.grid!.margin(`${margin.top}px ${margin.right}px ${margin.bottom}px ${margin.left}px`);
                         }
                     break
                 }
@@ -112,7 +112,7 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
             this.servoyApi.hideForm(widget.form, widget.relationName));
         // Cleanup GridStack instance
         if(this.gridComp?.grid) {
-            this.gridComp.grid.destroy();
+            this.gridComp!.grid!.destroy();
         }
     }
 
@@ -135,8 +135,8 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
                     const newWidget: GridStackWidget = {};
                     
                     if (formCache?.absolute) {
-                        const cellHeight = this.gridComp.grid.getCellHeight();
-                        const cellWidth = this.gridComp.grid.cellWidth();
+                        const cellHeight = this.gridComp!.grid!.getCellHeight();
+                        const cellWidth = this.gridComp!.grid!.cellWidth();
                         
                         newWidget.minH = Math.ceil(formCache.size.height / cellHeight);
                         newWidget.minW = Math.ceil(formCache.size.width / cellWidth);
@@ -180,8 +180,9 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
                         window.dispatchEvent(new Event('resize'));
                     }, 100);  
                     
-                    if(this.onLayoutChange()) {
-                        this.onLayoutChange()(this.createJSEvent(), this.getCurrentLayout());
+                    const layoutHandler = this.onLayoutChange();
+                    if(layoutHandler) {
+                        layoutHandler(this.createJSEvent(), this.getCurrentLayout());
                     }
 
                     //Keep observing content size (dynamic height forms like AGGrid/listforms can
@@ -203,7 +204,7 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
         return new Promise((resolve) => {
             let resizeTimeout: any;
             let safetyTimeout: any;
-            const items = this.gridComp.grid.getGridItems();
+            const items = this.gridComp!.grid!.getGridItems();
 
             if (items.length === 0) {
                 resolve();
@@ -237,7 +238,7 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
     private observeContentSizeChanges() {
         this.disconnectContentResizeObserver();
 
-        const items = this.gridComp.grid.getGridItems();
+        const items = this.gridComp!.grid!.getGridItems();
         if (items.length === 0) {
             return;
         }
@@ -260,7 +261,7 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
                 targets.forEach(gridItemEl => {
                     const loadedWidget = this.loadedWidgetsMap.get(gridItemEl.id);
                     if(loadedWidget?.sizeToContent) {
-                        this.gridComp.grid.resizeToContent(gridItemEl);
+                        this.gridComp!.grid!.resizeToContent(gridItemEl);
                     }
                 });
                 this.updateWidgetRefs(this.getCurrentLayout());
@@ -275,7 +276,7 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
             }
             const container = item.querySelector(`#${item.id}-container`);
             if (container) {
-                this.contentResizeObserver.observe(container);
+                this.contentResizeObserver!.observe(container);
             }
         });
     }
@@ -293,7 +294,7 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
 
     private updateWidgetRefs(items: WidgetLayout[]) {
         items.forEach(item => {
-            const matchingWidget = this.loadedWidgetsMap.get(item.id);
+            const matchingWidget = item.id ? this.loadedWidgetsMap.get(item.id) : undefined;
             if(matchingWidget) {
                 matchingWidget.posX = item.posX ?? 0;
                 matchingWidget.posY = item.posY ?? 0;
@@ -313,7 +314,7 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
     }
 
     public getProperty(renderWidget: GridStackWidget, propertyName:string) {
-        const matchingWidget = this.loadedWidgetsMap.get(renderWidget.id);
+        const matchingWidget = renderWidget.id ? this.loadedWidgetsMap.get(renderWidget.id) : undefined;
 		if (matchingWidget && matchingWidget[propertyName]) {
 			return matchingWidget[propertyName];
 		} else {
@@ -327,13 +328,13 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
 
     // Expose display widgets from Map as array for template iteration
     public get displayWidgets(): GridStackWidget[] {
-        return Array.from(this.loadedWidgetsMap.values()).map(widget => widget.gridStackWidget).filter(Boolean);
+        return Array.from(this.loadedWidgetsMap.values()).map(widget => widget.gridStackWidget).filter((w): w is GridStackWidget => !!w);
     }
 
     public removeAllWidgets() {
         this.disconnectContentResizeObserver();
         this.removeOnChangeEvents();
-        this.gridComp.grid.removeAll(true, false);
+        this.gridComp!.grid!.removeAll(true, false);
         this.cdRef.detectChanges();
         let destroyPromises = Array.from(this.loadedWidgetsMap.values()).map(widget => {
             this.servoyApi.hideForm(widget.form, widget.relationName)
@@ -345,7 +346,7 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
     }
 
     public getCurrentLayout():WidgetLayout[] {
-        return this.gridComp.gridstackItems?.map(item => ({
+        return this.gridComp!.gridstackItems?.map(item => ({
             id: item.options.id,
             posX: item.options.x,
             posY: item.options.y,
@@ -361,17 +362,17 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
 
 
     public resizeToContentWidgetsToFit() {
-        this.gridComp.grid.getGridItems().forEach(widget => {
+        this.gridComp!.grid!.getGridItems().forEach(widget => {
             const loadedWidget = this.loadedWidgetsMap.get(widget.id);
             if(loadedWidget?.sizeToContent) {
-                this.gridComp.grid.resizeToContent(widget);
+                this.gridComp!.grid!.resizeToContent(widget);
             }
         })
         this.updateWidgetRefs(this.getCurrentLayout());
     }
 
     private registerOnChangeEvents() {
-        this.gridComp.grid.on('change', (e, nodes) => {
+        this.gridComp!.grid!.on('change', (e, nodes) => {
             this.updateWidgetRefs(this.getCurrentLayout());
             const handler = this.onLayoutChange();
             if(handler) {
@@ -382,7 +383,7 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
 
     private removeOnChangeEvents() {
         if(this.gridComp?.grid) {
-            this.gridComp.grid.off('change');
+            this.gridComp!.grid!.off('change');
         }
     }
     
