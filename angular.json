@@ -24,15 +24,24 @@
             }
           }
         },
-        "test": {
-          "builder": "@angular/build:karma",
-          "options": {
-            "preserveSymlinks": true,
-            "main": "project/src/test.ts",
-            "tsConfig": "project/tsconfig.spec.json",
-            "karmaConfig": "project/karma.conf.js"
-          }
-        }
+    "test": {
+      "builder": "@angular/build:karma",
+      "options": {
+        "preserveSymlinks": true,
+        "main": "project/src/test.ts",
+        "tsConfig": "project/tsconfig.spec.json",
+        "karmaConfig": "project/karma.conf.js"
+      }
+    },
+    "lint": {
+      "builder": "@angular-eslint/builder:lint",
+      "options": {
+        "lintFilePatterns": [
+          "project/**/*.ts",
+          "project/**/*.html"
+        ]
+      }
+    }
       }
     }
   },
