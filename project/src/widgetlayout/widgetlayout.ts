@@ -1,55 +1,60 @@
 
-import { Component, SimpleChanges, Renderer2, ChangeDetectorRef, ChangeDetectionStrategy, Inject, ContentChild, TemplateRef, ViewChild, ElementRef, CSP_NONCE, DOCUMENT, input, output } from '@angular/core';
+import { Component, SimpleChanges, ChangeDetectionStrategy, ContentChild, TemplateRef, ViewChild, CSP_NONCE, DOCUMENT, inject, input, model, signal, OnDestroy } from '@angular/core';
+import { NgClass, NgTemplateOutlet } from '@angular/common';
 import { ICustomObjectValue, ServoyBaseComponent, ServoyPublicService } from '@servoy/public';
-import { GridItemHTMLElement, GridStack, GridStackOptions, GridStackWidget } from 'gridstack';
+import { GridItemHTMLElement, GridStackOptions, GridStackWidget } from 'gridstack';
 import { GridstackComponent } from 'gridstack/dist/angular';
 
 @Component({
     selector: 'svywidget-widgetlayout',
     templateUrl: './widgetlayout.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    standalone: false
+    standalone: true,
+    imports: [NgClass, NgTemplateOutlet, GridstackComponent]
 })
-export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
+export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> implements OnDestroy {
 
-    onLayoutChange = input<(e: Event, layout: Object) => void>();
+    onLayoutChange = input<(e: Event, layout: object) => void>();
     onWidgetClick = input<(e: Event, widgetId: string) => void>();
 
     editable = input<boolean>(false);
     widgetMargin = input<margin>();
     rowSettings = input<rowSettings>();
-    widgets = input<Widget[]>([]);
-    widgetsChange = output<Widget[]>();
+    widgets = model<Widget[]>([]);
     styleClass = input<string>('');
     styleClassWidget = input<string>('');
     styleClassWidgetEdit = input<string>('');
 
     @ViewChild(GridstackComponent) gridComp?: GridstackComponent;
-    @ViewChild('element') gridElement?: ElementRef;
 
     @ContentChild(TemplateRef, { static: true })
-	templateRef!: TemplateRef<any>;
+	templateRef!: TemplateRef<unknown>;
     
     private loadedWidgetsMap = new Map<string, Widget>();
+    readonly displayWidgets = signal<GridStackWidget[]>([]);
     private widgetBuilder: ReturnType<typeof setTimeout> | null = null;
     private contentResizeObserver: ResizeObserver | null = null;
     private contentResizeDebounce: ReturnType<typeof setTimeout> | null = null;
-    public widgetItemClass = "";
-    public gridOptions: GridStackOptions = {
-        column: 12,
-        minRow: 1,
-        nonce: this.nonce,
-        float: true,
-        animate: false,
-        columnOpts: {
-            layout: 'compact',
-            breakpoints: [{w:576, c:3},{w:768, c:6},{w:992, c:9},{w:1200, c:12}]
-        }
-      }
-    
-    constructor(protected readonly renderer: Renderer2, protected cdRef: ChangeDetectorRef, @Inject(DOCUMENT,) private document: Document,
-    private servoyPublic: ServoyPublicService, @Inject(CSP_NONCE) private nonce: string) {
-         super(renderer, cdRef);
+    readonly widgetItemClass = signal('');
+    public gridOptions: GridStackOptions;
+
+    private readonly document = inject(DOCUMENT);
+    private readonly servoyPublic = inject(ServoyPublicService);
+    private readonly nonce = inject(CSP_NONCE);
+
+    constructor() {
+        super();
+        this.gridOptions = {
+            column: 12,
+            minRow: 1,
+            nonce: this.nonce ?? undefined,
+            float: true,
+            animate: false,
+            columnOpts: {
+                layout: 'compact',
+                breakpoints: [{w:576, c:3},{w:768, c:6},{w:992, c:9},{w:1200, c:12}]
+            }
+        };
     }
     
     svyOnInit() {
@@ -59,7 +64,6 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
     svyOnChanges( changes: SimpleChanges ) {
         if(changes) {
             for (const property of Object.keys(changes)) {
-                const change = changes[property];
                 switch (property) {
                     case 'widgets':
                         if(this.hasChangesForRerender(Array.from(this.loadedWidgetsMap.values()), this.widgets())) {
@@ -76,10 +80,10 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
                     case 'editable':
                         if(!this.editable()) {
                             this.gridComp!.grid!.disable();
-                            this.widgetItemClass = this.styleClassWidget()||"";
+                            this.widgetItemClass.set(this.styleClassWidget()||'');
                         } else {
                             this.gridComp!.grid!.enable();
-                            this.widgetItemClass = `${this.styleClassWidget()||""} ${this.styleClassWidgetEdit()||""}`;
+                            this.widgetItemClass.set(`${this.styleClassWidget()||''} ${this.styleClassWidgetEdit()||''}`);
                         }
                     break;
                     case 'rowSettings':
@@ -89,12 +93,13 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
                             this.gridComp!.grid!.cellHeight(this.rowSettings()?.rowHeight);
                         }
                     break;
-                    case 'widgetMargin':
+                    case 'widgetMargin': {
                         const margin = this.widgetMargin();
                         if(margin) {
                             this.gridComp!.grid!.margin(`${margin.top}px ${margin.right}px ${margin.bottom}px ${margin.left}px`);
                         }
-                    break
+                        break;
+                    }
                 }
             }
         }
@@ -109,7 +114,7 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
         this.disconnectContentResizeObserver();
         this.removeOnChangeEvents();
         Array.from(this.loadedWidgetsMap.values()).forEach(widget => 
-            this.servoyApi.hideForm(widget.form, widget.relationName));
+            this.servoyApi().hideForm(widget.form, widget.relationName));
         // Cleanup GridStack instance
         if(this.gridComp?.grid) {
             this.gridComp!.grid!.destroy();
@@ -117,20 +122,20 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
     }
 
     private notifyChange() {
-		this.widgetsChange.emit(this.widgets());
+		this.widgets.set(this.widgets());
 	}
 
     initWidgets() {
         //Clear UI before triggering hideForm
         this.removeAllWidgets();
-            let promises = this.widgets().map(widget => {
+            const promises = this.widgets().map(widget => {
                 if(!widget.form) {
                     return Promise.resolve(widget);
                 }
                 if(!widget.id) {
-                    widget.id = `${this.servoyApi.getMarkupId()}-${widget.form}-widget`;
+                    widget.id = `${this.servoyApi().getMarkupId()}-${widget.form}-widget`;
                 }
-                return this.servoyApi.formWillShow(widget.form, widget.relationName).then(() => {
+                return this.servoyApi().formWillShow(widget.form, widget.relationName).then(() => {
                     const formCache = this.servoyPublic.getFormCacheByName(widget.form);
                     const newWidget: GridStackWidget = {};
                     
@@ -168,7 +173,8 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
                 //to measure/fit against a grid that doesn't have the widgets' real (dynamic)
                 //content in the DOM yet - this was the root cause of widgets sometimes loading
                 //with the wrong height after a browser refresh.
-                this.cdRef.detectChanges();
+                this.refreshDisplayWidgets();
+                this.detectChanges();
 
                 this.registerOnChangeEvents();
                 
@@ -202,8 +208,7 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
     private waitForWidgetContentReady(): Promise<void> {
         //Workaround for issue where widgets with dynamic content (like listforms or aggrid) are not fully rendered, in that case gridstack measures wrong height
         return new Promise((resolve) => {
-            let resizeTimeout: any;
-            let safetyTimeout: any;
+            let resizeTimeout: ReturnType<typeof setTimeout>;
             const items = this.gridComp!.grid!.getGridItems();
 
             if (items.length === 0) {
@@ -231,7 +236,7 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
             });
             
             // Safety timeout
-            safetyTimeout = setTimeout(finish, 2000);
+            const safetyTimeout = setTimeout(finish, 2000);
         });
     }
 
@@ -322,25 +327,23 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
 		}
     }
 
-    public identify(index: number, renderWidget: GridStackWidget) {
-        return renderWidget.id; // or use index if no id is set and you only modify at the end...
-    }
-
-    // Expose display widgets from Map as array for template iteration
-    public get displayWidgets(): GridStackWidget[] {
-        return Array.from(this.loadedWidgetsMap.values()).map(widget => widget.gridStackWidget).filter((w): w is GridStackWidget => !!w);
+    // Recompute display widgets signal from the Map for template iteration
+    private refreshDisplayWidgets() {
+        this.displayWidgets.set(Array.from(this.loadedWidgetsMap.values()).map(widget => widget.gridStackWidget).filter((w): w is GridStackWidget => !!w));
     }
 
     public removeAllWidgets() {
         this.disconnectContentResizeObserver();
         this.removeOnChangeEvents();
         this.gridComp!.grid!.removeAll(true, false);
-        this.cdRef.detectChanges();
-        let destroyPromises = Array.from(this.loadedWidgetsMap.values()).map(widget => {
-            this.servoyApi.hideForm(widget.form, widget.relationName)
-        });
+        this.displayWidgets.set([]);
+        this.detectChanges();
+        const destroyPromises = Array.from(this.loadedWidgetsMap.values()).map(widget =>
+            this.servoyApi().hideForm(widget.form, widget.relationName)
+        );
         Promise.all(destroyPromises).then(() => {
             this.loadedWidgetsMap.clear();
+            this.refreshDisplayWidgets();
             this.notifyChange();
         });
     }
@@ -372,7 +375,7 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
     }
 
     private registerOnChangeEvents() {
-        this.gridComp!.grid!.on('change', (e, nodes) => {
+        this.gridComp!.grid!.on('change', (e) => {
             this.updateWidgetRefs(this.getCurrentLayout());
             const handler = this.onLayoutChange();
             if(handler) {
@@ -407,7 +410,7 @@ export class Widgetlayout extends ServoyBaseComponent<HTMLDivElement> {
 
 interface WidgetLayout {
     id?: string;
-    form?: any;
+    form?: unknown;
     minH?: number;
     minW?: number;
     posX?: number;
@@ -421,8 +424,8 @@ interface WidgetLayout {
 
 interface Widget extends ICustomObjectValue {
     id: string;
-    form: any;
-    relationName: any;
+    form: string;
+    relationName: string;
     minH: number;
     minW: number;
     posX: number;

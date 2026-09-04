@@ -24,24 +24,63 @@
             }
           }
         },
-    "test": {
-      "builder": "@angular/build:karma",
-      "options": {
-        "preserveSymlinks": true,
-        "main": "project/src/test.ts",
-        "tsConfig": "project/tsconfig.spec.json",
-        "karmaConfig": "project/karma.conf.js"
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "tsConfig": "project/tsconfig.spec.json",
+            "buildTarget": "dummy::development",
+            "runner": "vitest",
+            "runnerConfig": "vitest-base.config.ts"
+          }
+        },
+        "lint": {
+          "builder": "@angular-eslint/builder:lint",
+          "options": {
+            "lintFilePatterns": [
+              "project/**/*.ts",
+              "project/**/*.html"
+            ]
+          }
+        }
       }
     },
-    "lint": {
-      "builder": "@angular-eslint/builder:lint",
-      "options": {
-        "lintFilePatterns": [
-          "project/**/*.ts",
-          "project/**/*.html"
-        ]
-      }
-    }
+    "dummy": {
+      "projectType": "application",
+      "root": "project/dummy",
+      "sourceRoot": "project/dummy/src",
+      "prefix": "app",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "outputPath": "dist/dummy",
+            "index": "project/dummy/src/index.html",
+            "browser": "project/dummy/src/main.ts",
+            "polyfills": [],
+            "tsConfig": "project/dummy/tsconfig.app.json",
+            "assets": [
+              {
+                "glob": "**/*",
+                "input": "project/dummy/public"
+              }
+            ],
+            "styles": [
+              "project/dummy/src/styles.css"
+            ],
+            "scripts": []
+          },
+          "configurations": {
+            "production": {
+              "outputHashing": "all"
+            },
+            "development": {
+              "optimization": false,
+              "extractLicenses": false,
+              "sourceMap": true
+            }
+          },
+          "defaultConfiguration": "production"
+        }
       }
     }
   },

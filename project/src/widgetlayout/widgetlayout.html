@@ -1,16 +1,17 @@
 <gridstack #element
   class="grid-stack"
-  [id]="servoyApi.getMarkupId()"
+  [id]="servoyApi().getMarkupId()"
   [options]="gridOptions"
   [ngClass]="styleClass()"
   >
-  @for (renderWidget of displayWidgets; track identify($index, renderWidget)) {
+  @for (renderWidget of displayWidgets(); track renderWidget.id) {
     <gridstack-item
       [options]="renderWidget"
       id="{{renderWidget.id}}"
       class="grid-stack-item"
-      [ngClass]="widgetItemClass"
+      [ngClass]="widgetItemClass()"
       >
+      <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
       <div
         id="{{renderWidget.id}}-container"
         class="grid-stack-item-content"

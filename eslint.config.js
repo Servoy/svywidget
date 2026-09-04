@@ -6,6 +6,9 @@ const onlyWarn = require('eslint-plugin-only-warn');
 
 module.exports = tseslint.config(
     {
+        ignores: ['project/dummy/**', 'dist/**', 'node_modules/**']
+    },
+    {
         files: ['**/*.ts'],
         plugins: {
             '@stylistic/ts': stylisticTs,
