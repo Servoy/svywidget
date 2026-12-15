@@ -4,6 +4,9 @@ export default defineConfig({
     test: {
         globals: true,
         environment: 'jsdom',
+        coverage: {
+            reporter: ['text-summary', 'json-summary', 'lcov', 'cobertura']
+        },
         server: {
             deps: {
                 inline: [/gridstack/]
