@@ -13,10 +13,20 @@
       "prefix": "lib",
       "architect": {
         "build": {
-          "builder": "@angular/build:ng-packagr",
+          "builder": "@angular/build:library",
           "options": {
             "tsConfig": "project/tsconfig.lib.json",
-            "project": "project/ng-package.json"
+            "outputPath": "dist",
+            "assets": [
+              {
+                "glob": "**/*",
+                "input": "project/assets",
+                "output": "assets"
+              }
+            ],
+            "allowedNonPeerDependencies": [
+              "gridstack"
+            ]
           },
           "configurations": {
             "production": {
@@ -28,8 +38,7 @@
           "builder": "@angular/build:unit-test",
           "options": {
             "tsConfig": "project/tsconfig.spec.json",
-            "buildTarget": "dummy::development",
-            "runner": "vitest",
+            "buildTarget": "dummy:build",
             "runnerConfig": "vitest-base.config.ts"
           }
         },

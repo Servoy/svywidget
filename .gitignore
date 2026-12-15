@@ -6,3 +6,5 @@
 
 #Add ds_store git gitignore (mac files)
 .DS_Store
+/coverage
+.opencode
